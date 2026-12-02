@@ -5,13 +5,12 @@
 #
 # Agreed with the project owner (2026-12-02):
 #   West    = California, Arizona, New Mexico, Washington
-#   Central = Texas, Oklahoma, Arkansas, Illinois, Indiana
+#   Central = Texas, Oklahoma, Arkansas, Illinois, Indiana, Michigan
 #   South   = Georgia, Alabama, Florida, Louisiana, Mississippi, Tennessee
 #   North   = East Coast. The list below is a proposal (New England through Virginia) and still needs confirmation.
-#   Michigan is not yet assigned.
 
 [regions]
 West = ["CA", "AZ", "NM", "WA"]
-Central = ["TX", "OK", "AR", "IL", "IN"]
+Central = ["TX", "OK", "AR", "IL", "IN", "MI"]
 South = ["GA", "AL", "FL", "LA", "MS", "TN"]
 North = ["ME", "NH", "VT", "MA", "RI", "CT", "NY", "NJ", "PA", "DE", "MD", "DC", "VA"]
