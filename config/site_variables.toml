@@ -1,0 +1,15 @@
+# Engineer-confirmed variable choices. These replace the inventory's automatic picks for a site.
+#
+# energy_varids  one or more daily-kWh VarIDs; several are summed (e.g. two service meters). A day counts only
+#                when every listed meter has a value.
+# flow_varid     the treated-flow VarID used as the kWh/MG denominator.
+# confirmed      true once an engineer has checked that the meters cover the intended boundary.
+# boundary       short description of what the meters cover.
+#
+# Example:
+# [OPSAZGILBERT]
+# energy_varids = [296]
+# flow_varid = 57
+# confirmed = true
+# boundary = "Main service meter, whole plant incl. headworks"
+# note = "WIMS kWh/MG (VarID 461) uses billing-period kWh; not comparable day to day"

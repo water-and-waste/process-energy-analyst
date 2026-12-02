@@ -48,3 +48,13 @@ def test_kwh_per_mg_edge_cases():
     assert U.kwh_per_mg(5000, -1) is None
     assert U.kwh_per_mg(-5, 1) is None
     assert U.kwh_per_mg(None, 1) is None
+
+
+def test_rain_and_temperature_units():
+    assert U.rain_factor("Inches") == 1.0 and U.rain_factor("in") == 1.0
+    assert U.rain_factor("mm") == pytest.approx(1 / 25.4)
+    assert U.rain_factor("Bags") is None and U.rain_factor("NTU") is None
+    assert U.temp_to_c(212, "Deg F") == pytest.approx(100)
+    assert U.temp_to_c(20, "Deg C") == 20
+    assert U.temp_to_c(20, "�C") == 20  # garbled degree sign seen in WIMS
+    assert U.temp_to_c(20, "mg/L") is None

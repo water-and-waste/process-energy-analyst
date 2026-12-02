@@ -42,6 +42,25 @@ def flow_factor(units: str | None) -> float | None:
     return _FLOW_MG_PER_DAY.get(_key(units))
 
 
+_RAIN_IN = {"in": 1.0, "inch": 1.0, "inches": 1.0, "in/day": 1.0, "mm": 1 / 25.4, "cm": 1 / 2.54}
+
+
+def rain_factor(units: str | None) -> float | None:
+    """Multiplier from `units` to inches of rain, or None."""
+    return _RAIN_IN.get(_key(units))
+
+
+def temp_to_c(value, units: str | None):
+    """Temperature in °C from °F or °C (units like 'Deg F', 'F', '°C'); None if the unit is unclear."""
+    k = _key(units).replace("°", "").replace("degrees", "").replace("deg", "")
+    k = "".join(ch for ch in k if ch.isalpha())
+    if k == "f":
+        return (value - 32) * 5 / 9
+    if k == "c":
+        return value
+    return None
+
+
 def is_intensity_unit(units: str | None) -> bool:
     """True for ratio units such as kWh/MG or kWh/#BOD (already-normalized metrics)."""
     k = _key(units)

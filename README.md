@@ -11,8 +11,8 @@ It does not control anything. Findings need review by qualified staff before any
 | Phase | State |
 |---|---|
 | 1. Inventory of all accessible WIMS databases and kWh/MG eligibility | **Done** (`python -m energy_analyst inventory`) |
-| 2. Pilot ingestion and daily kWh/MG for confirmed sites, seasonal baseline, wet-weather flags | Next |
-| 3. Driver analysis (time-based holdout, SHAP), framed as association, not cause | Planned |
+| 2. Daily kWh/MG for every site with energy + flow, seasonal baseline, trend, wet weather, anomalies | **Done** (`python -m energy_analyst metrics`) |
+| 3. Driver analysis (time-based holdout, SHAP), framed as association, not cause | Next |
 | 4. Regional dashboard and daily scheduled run | Planned |
 
 ## Setup
@@ -40,6 +40,19 @@ Output goes to `<ENERGY_OUTPUT_DIR>\inventory\<as-of date>\`:
 
 Rerunning for the same date replaces that folder.
 
+## Run the metrics
+
+```powershell
+.venv\Scripts\python -m energy_analyst metrics          # every site with an energy + flow pair, 6 years of history
+.venv\Scripts\python -m energy_analyst daily            # inventory then metrics (for the scheduled daily run)
+```
+
+Output goes to `<ENERGY_OUTPUT_DIR>\metrics\<as-of date>\`: `Site_Energy_Metrics_<date>.xlsx` (Notes, Site
+Summary, Region Summary, Monthly, Anomalies last 90d), plus `site_summary.csv`, `monthly_metrics.csv`,
+`anomalies.csv`, `region_summary.csv` and `daily_metrics.csv.gz` (every day, with quality flags).
+
+Engineers confirm or correct a site's meters and flow in `config/site_variables.toml`; the next run uses them.
+
 ## Tests
 
 ```powershell
@@ -49,6 +62,7 @@ Rerunning for the same date replaces that folder.
 ## Configuration
 
 - `config/regions.toml`: state to region. A state not listed is reported as Unassigned, never guessed.
+- `config/site_variables.toml`: engineer-confirmed energy meters (summed) and flow per site.
 - `config/sites.toml`: non-plant databases to exclude, database names whose state code is ambiguous, and confirmed state overrides.
 
 ## Data handling

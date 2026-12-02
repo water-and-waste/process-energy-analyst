@@ -93,3 +93,15 @@ def test_process_type_hint():
 @pytest.mark.parametrize("name", ["Influent Pump #1 flow totalizer", "Train 2 Flow", "Clarifier 3 Influent Flow"])
 def test_part_of_plant_flows(name):
     assert cls(name, "MGD")["role"] == "part_of_plant"
+
+
+@pytest.mark.parametrize("name,units", [("Actiflo Sand Added Train #1", "Bags"), ("Settling Train 1", "NTU"),
+                                        ("MBR Train 1 Flux", "g/sq.ft./d"), ("Weather Condition (Rain, Sunny)", "")])
+def test_not_rainfall(name, units):
+    assert cls(name, units)["role"] != "rainfall"
+
+
+def test_rainfall_variants():
+    assert cls("1Rainfall", "Inches")["role"] == "rainfall"
+    assert cls("Precip. Yesterday", "inches")["role"] == "rainfall"
+    assert cls("Influent Refrigerator Temp", "Deg C")["role"] == ""

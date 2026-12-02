@@ -47,8 +47,9 @@ EFFLUENT = re.compile(r"(?i)effluent|\beff\b|^eff|final|outfall|discharge|\b00\d
 RAW_WATER = re.compile(r"(?i)raw water|raw flow|\braw\b|intake|source water|well field")
 FINISHED_WATER = re.compile(r"(?i)finished|treated|high service|\bhs\b|produced|production|distribution|to system|delivered")
 
-RAIN = re.compile(r"(?i)rain|precip")
+RAIN = re.compile(r"(?i)(?<![a-z])rain|precip")  # not "Train 1"
 TEMPERATURE = re.compile(r"(?i)temp")
+NOT_PROCESS_TEMP = re.compile(r"(?i)refrig|fridge|cooler|ambient|\bair\b|incubat|oven|bath")
 TEMP_UNITS = re.compile(r"(?i)^(°?\s*[fc]|deg\.?\s*[fc]?|degrees?\s*[fc]?|°)$")
 LOADING = re.compile(r"(?i)\b(?:c?bod5?|cod|tss|nh3|ammonia|tkn)\b")
 
@@ -143,9 +144,9 @@ def classify_variable(row: pd.Series) -> dict:
         return {"category": "flow", "role": "other", "scope": "", "rule": "flow without influent/effluent keyword"}
 
     # Context
-    if RAIN.search(name) and not is_summary:
-        return {"category": "context", "role": "rainfall", "scope": "", "rule": "rain/precip in name"}
-    if TEMPERATURE.search(name) and TEMP_UNITS.match(units.strip()) and not is_summary:
+    if RAIN.search(name) and not is_summary and U.rain_factor(units) is not None:
+        return {"category": "context", "role": "rainfall", "scope": "", "rule": "rain/precip with in/mm units"}
+    if TEMPERATURE.search(name) and not NOT_PROCESS_TEMP.search(name) and U.temp_to_c(1.0, units) is not None and not is_summary:
         role = "influent_temperature" if INFLUENT.search(text) else "temperature"
         return {"category": "context", "role": role, "scope": "", "rule": "temp with °F/°C units"}
     if LOADING.search(name) and INFLUENT.search(text) and not is_summary:
