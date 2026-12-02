@@ -1,0 +1,16 @@
+# State -> region mapping used for dashboards and regional summaries.
+#
+# A state that is not listed here is reported as "Unassigned". The tool never guesses a region.
+# Edit this file to move a state; no code change is needed.
+#
+# Agreed with the project owner (2026-12-02):
+#   West    = California, Arizona
+#   Central = Texas, Oklahoma, Arkansas
+#   South   = Georgia, Alabama, Florida (other states to be agreed)
+#   North   = East Coast. The list below is a proposal (New England through Virginia) and still needs confirmation.
+
+[regions]
+West = ["CA", "AZ"]
+Central = ["TX", "OK", "AR"]
+South = ["GA", "AL", "FL"]
+North = ["ME", "NH", "VT", "MA", "RI", "CT", "NY", "NJ", "PA", "DE", "MD", "DC", "VA"]

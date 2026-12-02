@@ -1,0 +1,26 @@
+# Which WIMS databases count as plant sites, and how a site's state is found.
+#
+# By default a database named OPS<ST><SITE> belongs to state <ST>. The lists below handle exceptions.
+
+# Databases that are not plants (system, templates, training, roll-ups). They are listed as excluded with this reason.
+[excluded]
+master = "SQL Server system database"
+model = "SQL Server system database"
+msdb = "SQL Server system database"
+tempdb = "SQL Server system database"
+OPSTEMPLATES = "WIMS templates, not a plant"
+OPSROOT = "WIMS root database, not a plant"
+OPSREGION = "WIMS regional database, not a plant"
+OPSCOMPLIANCE = "WIMS compliance database, not a plant"
+OPSDWTUTOR = "WIMS training database"
+OPSWWTUTOR = "WIMS training database"
+OPSOKCROLLUP = "Oklahoma roll-up with one placeholder variable"
+
+# Databases whose name starts with OPS + two letters that happen to be a state code but are not one.
+# The state for these comes from LOCATION.SITESTATE, or from [state_overrides].
+[ambiguous_names]
+OPSDCP = "DC in the name is not known to mean District of Columbia"
+OPSSCP = "SC in the name is not known to mean South Carolina"
+
+# Confirmed states for databases whose name does not carry one. Add entries here as they are confirmed.
+[state_overrides]

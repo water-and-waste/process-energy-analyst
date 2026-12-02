@@ -1,0 +1,23 @@
+# Secrets
+.env
+.env.*
+!.env.example
+PASS.txt
+
+# WIMS data and outputs never go in Git
+data/
+output/
+*.xlsx
+*.xls
+*.csv
+*.csv.gz
+*.parquet
+!tests/fixtures/*.csv
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.DS_Store
