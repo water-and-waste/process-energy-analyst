@@ -146,6 +146,30 @@ Chattahoochee), 15 weak. At most wastewater plants weekly energy varies about 13
 explain little of it. Flow-linked energy is under 20% at most wastewater plants, which is consistent with
 year-on-year kWh/MG changes being driven mainly by flow (the denominator) rather than by energy.
 
+## 8. Electricity prices from outside WIMS
+
+`python -m energy_analyst tariffs` writes `<output>/tariffs/<date>/` (`Electricity_Prices_<date>.xlsx`,
+`site_prices.csv`, `tariffs.csv`, `eia_state_prices.csv`).
+
+- **EIA state averages** (`EIA_API_KEY`): monthly commercial and industrial ¢/kWh by state. The 12-month
+  average is reported per site. Only state codes are sent.
+- **OpenEI Utility Rate Database** (`OPENEI_API_KEY`, or NREL's rate-limited `DEMO_KEY`): current approved
+  commercial and industrial tariffs for the utility serving the site's ZIP code. The ZIP comes from the WIMS
+  LOCATION table (preferring the flow meter's facility), falling back to city and state, or
+  `config/site_locations.toml`. Street addresses are never sent.
+- **Tariff fit:** a tariff fits when its kW range includes the estimated peak (median kWh/day ÷ 24 × 1.3) and it
+  isn't a residential, lighting, standby, solar/net-metering, agricultural or non-demand schedule. Several can
+  fit; all are listed.
+- **TOU summary:** a tariff is TOU when its rate changes within a weekday (summer/winter-only differences are
+  seasonal). On-peak is the highest period rate, off-peak the lowest, mid-peak (shoulder) anything between. Each
+  rate is the first tier plus adjustment. `flat_load_avg_per_kwh` is what a flat 24/7 load would average.
+  `value_of_shifting_1000_kwh_per_peak_day` = spread × 1,000 kWh × on-peak weekdays per year (energy charge only).
+- Responses are cached (EIA 7 days, OpenEI 30 days). When the API returns HTTP 429 the run stops calling it,
+  uses the cache for the rest, and says so in the notes.
+
+Published tariffs and state averages are not what plants pay: contracts, riders, taxes and, in deregulated
+states, the retail supplier's energy price are missing. Check against actual bills before acting.
+
 ## Known limits
 
 - Daily kWh read from a morning meter often covers the previous day. Over a year the median is barely affected, but day-level analysis must check the offset.

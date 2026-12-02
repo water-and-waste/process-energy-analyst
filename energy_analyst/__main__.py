@@ -1,4 +1,4 @@
-"""Command line: python -m energy_analyst {inventory,metrics,drivers,daily} [--db OPSTXAUSTI ...] [--as-of 2026-12-01]"""
+"""Command line: python -m energy_analyst {inventory,metrics,drivers,tariffs,daily} [--db OPSTXAUSTI ...] [--as-of 2026-12-01]"""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from .drivers import run_drivers
 from .inventory import run_inventory
 from .pipeline import run_metrics
 from .settings import Settings
+from .tariffs import run_tariffs
 
 
 def main() -> None:
@@ -25,7 +26,10 @@ def main() -> None:
     drv = sub.add_parser("drivers", help="Driver analysis on the latest metrics run (no WIMS access)")
     drv.add_argument("--db", nargs="*", help="Limit to these database names")
     drv.add_argument("--as-of", type=date.fromisoformat, help="Use the latest metrics run on or before this date")
-    daily = sub.add_parser("daily", help="Inventory, metrics, then drivers: the scheduled daily run")
+    tar = sub.add_parser("tariffs", help="EIA state prices and OpenEI utility tariffs (TOU) for each metrics site")
+    tar.add_argument("--db", nargs="*", help="Limit to these database names")
+    tar.add_argument("--as-of", type=date.fromisoformat, help="Use the latest metrics run on or before this date")
+    daily = sub.add_parser("daily", help="Inventory, metrics, drivers, then tariffs: the scheduled daily run")
     daily.add_argument("--as-of", type=date.fromisoformat)
     args = parser.parse_args()
     settings = Settings.from_env()
@@ -35,10 +39,16 @@ def main() -> None:
         run_metrics(settings, as_of=args.as_of, workers=args.workers, databases=args.db)
     elif args.command == "drivers":
         run_drivers(settings, as_of=args.as_of, databases=args.db)
+    elif args.command == "tariffs":
+        run_tariffs(settings, as_of=args.as_of, databases=args.db)
     elif args.command == "daily":
         run_inventory(settings, as_of=args.as_of)
         out = run_metrics(settings, as_of=args.as_of)
         run_drivers(settings, as_of=date.fromisoformat(out.name))
+        try:  # outside price sources must not fail the daily run
+            run_tariffs(settings, as_of=date.fromisoformat(out.name))
+        except Exception as exc:  # noqa: BLE001
+            print(f"Tariffs skipped: {type(exc).__name__}: {exc}")
 
 
 if __name__ == "__main__":

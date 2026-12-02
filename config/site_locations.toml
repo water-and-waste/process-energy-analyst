@@ -1,0 +1,14 @@
+# Site location used to look up the serving utility's tariffs in the OpenEI Utility Rate Database.
+#
+# By default the ZIP code (or city and state) comes from the WIMS LOCATION table, preferring the facility of the
+# site's flow meter. Add a site here when WIMS has no ZIP/city or has the wrong one. Only the ZIP or city and
+# state are sent to OpenEI; never put street addresses here.
+#
+# [sites.OPSCABURBANK]
+# city = "Burbank"
+# state = "CA"
+#
+# [sites.OPSEXAMPLE]
+# zip = "73127"
+
+[sites]

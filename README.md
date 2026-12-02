@@ -62,6 +62,17 @@ Output goes to `<ENERGY_OUTPUT_DIR>\drivers\<date>\`: `Energy_Drivers_<date>.xls
 Importance, Expected vs Actual, Weekly) plus the same tables as CSV. Read the `reliability` column first: driver
 importances are only meaningful where it says good or fair. `daily` runs inventory, metrics and drivers in turn.
 
+## Electricity prices and time-of-use tariffs
+
+```powershell
+.venv\Scripts\python -m energy_analyst tariffs          # EIA state prices + OpenEI utility tariffs per site
+```
+
+Needs free keys in `.env`: `EIA_API_KEY` ([register](https://www.eia.gov/opendata/register.php)) and
+`OPENEI_API_KEY` ([register](https://developer.nrel.gov/signup/)). Without the OpenEI key, NREL's `DEMO_KEY` is
+used, which allows only about 15 sites an hour. Only state codes and site ZIP codes (or city and state) are sent.
+Output: `<ENERGY_OUTPUT_DIR>\tariffs\<date>\Electricity_Prices_<date>.xlsx` (Sites, Tariffs, EIA State Prices).
+
 Engineers confirm or correct a site's meters and flow in `config/site_variables.toml`; the next run uses them.
 
 ## Tests
@@ -74,6 +85,7 @@ Engineers confirm or correct a site's meters and flow in `config/site_variables.
 
 - `config/regions.toml`: state to region. A state not listed is reported as Unassigned, never guessed.
 - `config/site_variables.toml`: engineer-confirmed energy meters (summed) and flow per site.
+- `config/site_locations.toml`: ZIP or city for sites whose WIMS LOCATION has none (for the tariff lookup).
 - `config/sites.toml`: non-plant databases to exclude, database names whose state code is ambiguous, and confirmed state overrides.
 
 ## Data handling
