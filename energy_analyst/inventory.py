@@ -136,13 +136,17 @@ def run_inventory(settings: Settings, databases: list[str] | None = None, as_of:
                 print(f"  [{i}/{len(todo)}] {db}: {s['kwh_mg_status']} ({s['seconds']}s)")
             except Exception as exc:  # noqa: BLE001  one bad database must not stop the inventory
                 errors[db] = "".join(traceback.format_exception_only(type(exc), exc)).strip()
-                site_rows.append({"database": db, "site_code": S.site_code(db), "kwh_mg_status": "error",
-                                  "kwh_mg_reason": errors[db][:300]})
+                denied = "permission was denied" in errors[db]
+                site_rows.append({"database": db, "site_code": S.site_code(db),
+                                  "kwh_mg_status": "no_access" if denied else "error",
+                                  "kwh_mg_reason": "read-only account lacks SELECT permission on VARDESC/DATATBL"
+                                  if denied else errors[db][:300]})
                 print(f"  [{i}/{len(todo)}] {db}: ERROR {errors[db][:120]}")
 
     sites = pd.DataFrame(site_rows).sort_values(["region", "state", "database"], na_position="last", ignore_index=True)
     variables = pd.concat(var_frames, ignore_index=True) if var_frames else pd.DataFrame()
-    out_dir = settings.output_dir / "inventory" / as_of.isoformat()
+    # A run limited with --db must not overwrite the full inventory for that date.
+    out_dir = settings.output_dir / "inventory" / (as_of.isoformat() + ("-subset" if databases else ""))
     write_outputs(out_dir, sites, variables, as_of, errors)
     return out_dir
 

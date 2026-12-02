@@ -154,6 +154,8 @@ def classify_variable(row: pd.Series) -> dict:
 
 
 def classify_all(variables: pd.DataFrame) -> pd.DataFrame:
+    if variables.empty:
+        return variables.assign(category="", role="", scope="", rule="")
     cls = variables.apply(classify_variable, axis=1, result_type="expand")
     return pd.concat([variables.reset_index(drop=True), cls.reset_index(drop=True)], axis=1)
 
