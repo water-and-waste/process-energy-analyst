@@ -12,7 +12,7 @@ It does not control anything. Findings need review by qualified staff before any
 |---|---|
 | 1. Inventory of all accessible WIMS databases and kWh/MG eligibility | **Done** (`python -m energy_analyst inventory`) |
 | 2. Daily kWh/MG for every site with energy + flow, seasonal baseline, trend, wet weather, anomalies | **Done** (`python -m energy_analyst metrics`) |
-| 3. Driver analysis (time-based holdout, SHAP), framed as association, not cause | Next |
+| 3. Driver analysis (weekly, time-based holdout, SHAP), framed as association, not cause; tariff/TOU delineation per site | **Done** (`python -m energy_analyst drivers`) |
 | 4. Regional dashboard and daily scheduled run | Planned |
 
 ## Setup
@@ -35,7 +35,8 @@ Requires Microsoft ODBC Driver 17 or 18 for SQL Server.
 
 Output goes to `<ENERGY_OUTPUT_DIR>\inventory\<as-of date>\`:
 
-- `WIMS_Energy_Inventory_<date>.xlsx`: Notes, Region Summary, Sites, Energy / Flow / Context Variables
+- `WIMS_Energy_Inventory_<date>.xlsx`: Notes, Region Summary, Sites, Energy Variables, Tariff & TOU (cost, $/kWh,
+  billed kWh/kW and time-of-use period per site), Flow / Context Variables
 - the same tables as CSV, plus `manifest.json` (run time, counts, errors)
 
 Rerunning for the same date replaces that folder.
@@ -50,6 +51,16 @@ Rerunning for the same date replaces that folder.
 Output goes to `<ENERGY_OUTPUT_DIR>\metrics\<as-of date>\`: `Site_Energy_Metrics_<date>.xlsx` (Notes, Site
 Summary, Region Summary, Monthly, Anomalies last 90d), plus `site_summary.csv`, `monthly_metrics.csv`,
 `anomalies.csv`, `region_summary.csv` and `daily_metrics.csv.gz` (every day, with quality flags).
+
+## Run the driver analysis
+
+```powershell
+.venv\Scripts\python -m energy_analyst drivers          # uses the latest metrics run; no WIMS access
+```
+
+Output goes to `<ENERGY_OUTPUT_DIR>\drivers\<date>\`: `Energy_Drivers_<date>.xlsx` (Notes, Models, Driver
+Importance, Expected vs Actual, Weekly) plus the same tables as CSV. Read the `reliability` column first: driver
+importances are only meaningful where it says good or fair. `daily` runs inventory, metrics and drivers in turn.
 
 Engineers confirm or correct a site's meters and flow in `config/site_variables.toml`; the next run uses them.
 

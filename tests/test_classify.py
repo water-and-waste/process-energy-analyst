@@ -33,7 +33,7 @@ def test_energy_roles(name, units, role, scope):
     ("Blw Power/Plnt", "%", "intensity"),
     ("Electric Meter 1VAR", "KVaR", "reactive"),
     ("APS Bill - Total kWh", "kWh", "billing"),
-    ("Power Billing Bill - Total Cost", "$", "billing"),
+    ("Power Billing Bill - Total Cost", "$", "cost"),
     ("Electric", "KW", "demand_kw"),
     ("Monthly kWh", "KWh", "summary"),
     ("WPS Sys Use Week", "KWHr", "summary"),
@@ -105,3 +105,43 @@ def test_rainfall_variants():
     assert cls("1Rainfall", "Inches")["role"] == "rainfall"
     assert cls("Precip. Yesterday", "inches")["role"] == "rainfall"
     assert cls("Influent Refrigerator Temp", "Deg C")["role"] == ""
+
+
+# Cost, rate and time-of-use variables (names from real VARDESC tables).
+@pytest.mark.parametrize("name,units,location,role,period", [
+    ("APS Bill - On Peak kWh Use", "kWh", r"Neely WRF\Plant Utilities\Electric", "billing", "on_peak"),
+    ("APS Bill - Off Peak kWh Use", "kWh", r"Neely WRF\Plant Utilities\Electric", "billing", "off_peak"),
+    ("APS Bill - Off Peak Demand kWh", "kWh", "", "billing", "off_peak"),
+    ("APS Bill - Amount Billed", "$", r"Neely WRF\Plant Utilities\Electric", "cost", ""),
+    ("Peak Electricity Demand", "KW", "", "billing", "peak_demand"),
+    ("Shoulder kWh", "kWh", "", "tou_kwh", "mid_peak"),
+    ("Super Off-Peak kWh", "kWh", "", "tou_kwh", "super_off_peak"),
+    ("On-Peak kWh Main", "kWh", "", "tou_kwh", "on_peak"),
+    ("Cost of Power Act North Canadian", "$/KWHr", "", "rate", ""),
+    ("Electrical Cost per kwh", "$/kwh", "", "rate", ""),
+    ("Cost per kWh", "Dollars", "", "rate", ""),
+    ("Total electric bill", "$", "", "cost", ""),
+    ("Elec - Energy Charge", "$", "", "cost", ""),
+])
+def test_cost_rate_and_tou(name, units, location, role, period):
+    r = cls(name, units, location)
+    assert (r["category"], r["role"], r["tou_period"]) == ("energy", role, period)
+
+
+@pytest.mark.parametrize("name,units", [("Bill Kyte 1", "Cu Yards"), ("Septage Volume Billable", "Gallons"),
+                                        ("Polymer Cost", "$"), ("Percent Solids", "%")])
+def test_non_electric_costs_are_not_energy(name, units):
+    assert cls(name, units)["role"] not in ("cost", "rate")
+
+
+@pytest.mark.parametrize("name,units,role,kind", [
+    ("Peak Flow", "MGD", "summary", "peak"),
+    ("Flow Peak 2 Hour", "MGD", "summary", "peak_2hr"),
+    ("Influent Flow Max", "MGD", "summary", "max"),
+    ("Influent Flow Min", "MGD", "summary", "min"),
+    ("Influent Temp Max", "F", "influent_temperature_stat", "max"),
+    ("Influent Temp Min", "°C", "influent_temperature_stat", "min"),
+])
+def test_daily_stat_kinds(name, units, role, kind):
+    r = cls(name, units)
+    assert (r["role"], r["stat_kind"]) == (role, kind)

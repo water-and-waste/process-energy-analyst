@@ -3,4 +3,6 @@ numpy>=1.26
 SQLAlchemy>=2.0
 pyodbc>=5.0
 XlsxWriter>=3.1
+scikit-learn>=1.4
+shap>=0.45
 pytest>=8.0

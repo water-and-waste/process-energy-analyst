@@ -23,7 +23,7 @@ SUMMARY = re.compile(
 CONDUCTIVITY = re.compile(r"(?i)cond|umho|µs|us/cm|ms/cm|siemens")
 ENERGY_NAME = re.compile(r"(?i)kwh|kw-?hr|mwh|kilowatt|electric|electricity|energy|power|feeder")
 ENERGY_INTENSITY_NAME = re.compile(r"(?i)kwh?r?\s*(/|per)\s*(mg|million|lbs?|#|bod|cbod|tss|nh3|kgal)")
-BILLING = re.compile(r"(?i)\bbill|billing|cost|\$|demand|on[\s-]?peak|off[\s-]?peak|credit|tariff|solar")
+BILLING = re.compile(r"(?i)\bbill|billing|cost|\$|demand|credit|tariff|solar")
 REACTIVE = re.compile(r"(?i)kvar|power factor|\bpf\b|kva\b")
 METER_READING = re.compile(r"(?i)\bmeter\b|totali[sz]er|\bread(ing)?\b|\btotal[\s_]*kwh\d*\b|_kwh\d")
 USAGE = re.compile(r"(?i)usage|\buse\b|\bused\b|consum|daily kwh")
@@ -51,6 +51,24 @@ RAIN = re.compile(r"(?i)(?<![a-z])rain|precip")  # not "Train 1"
 TEMPERATURE = re.compile(r"(?i)temp")
 NOT_PROCESS_TEMP = re.compile(r"(?i)refrig|fridge|cooler|ambient|\bair\b|incubat|oven|bath")
 TEMP_UNITS = re.compile(r"(?i)^(°?\s*[fc]|deg\.?\s*[fc]?|degrees?\s*[fc]?|°)$")
+# Electricity cost and tariff variables ($, $/kWh) and time-of-use periods.
+COST = re.compile(r"(?i)\$|\bcost|dollar|\bcents?\b|invoice|amount billed|charge|budget|\bbgt\b|\bbdg\b")
+COST_UNITS = re.compile(r"(?i)\$|dollar|\bcents?\b")
+ELECTRIC_HINT = re.compile(r"(?i)elec|power|energy|kwh|\bkw\b|utility|utilities|\baps\b")
+PER_KWH = re.compile(r"(?i)(\$|dollars?|cents?)\s*/\s*kw\s*-?\s*h|(per|/)\s*kw\s*-?\s*h|cost\s*/\s*kw\b")
+TOU_PERIODS = (  # most specific first
+    ("super_off_peak", re.compile(r"(?i)super[\s_-]?off")),
+    ("off_peak", re.compile(r"(?i)\boff[\s_-]?pe?a?k")),
+    ("mid_peak", re.compile(r"(?i)mid[\s_-]?peak|partial[\s_-]?peak|shoulder")),
+    ("on_peak", re.compile(r"(?i)\bon[\s_-]?pe?a?k")),
+    ("peak_demand", re.compile(r"(?i)\bpeak\b")),  # highest demand in the period; TOU window not stated
+)
+STAT_KINDS = (
+    ("peak_2hr", re.compile(r"(?i)\b2[\s-]?h(ou)?r\b.*\bpeak|\bpeak\b.*\b2[\s-]?h(ou)?r\b")),
+    ("peak", re.compile(r"(?i)\bpeak\b")),
+    ("max", re.compile(r"(?i)\bmax(imum)?\b|\bhigh\b")),
+    ("min", re.compile(r"(?i)\bmin(imum)?\b|\blow\b")),
+)
 LOADING = re.compile(r"(?i)\b(?:c?bod5?|cod|tss|nh3|ammonia|tkn)\b")
 
 WASTEWATER_HINT = re.compile(r"(?i)\b(?:c?bod5?|mlss|mlvss|\bras\b|\bwas\b|svi|clarifier|aeration|sludge|fecal|e\.?\s*coli|nh3)\b")
@@ -90,11 +108,46 @@ def standardize_vardesc(vardesc: pd.DataFrame, locations: pd.DataFrame) -> pd.Da
     return out
 
 
+def tou_period(name: str) -> str:
+    for period, rx in TOU_PERIODS:
+        if rx.search(name or ""):
+            return period
+    return ""
+
+
+def stat_kind(name: str) -> str:
+    for kind, rx in STAT_KINDS:
+        if rx.search(name or ""):
+            return kind
+    return ""
+
+
 def classify_variable(row: pd.Series) -> dict:
-    """Classify one standardized variable row. Returns {'category', 'role', 'scope', 'rule'}; category '' means not relevant."""
+    """Classify one standardized variable row.
+
+    Returns {'category', 'role', 'scope', 'rule', 'tou_period', 'stat_kind'}; category '' means not relevant.
+    tou_period is set for energy variables (on/off/mid/super-off peak, or peak_demand); stat_kind marks daily
+    max/min/peak summaries of flow and temperature, used as driver context.
+    """
+    out = _classify(row)
+    name = str(row.get("name") or "")
+    out["tou_period"] = tou_period(name) if out["category"] == "energy" else ""
+    out["stat_kind"] = stat_kind(name) if out["role"] in ("summary", "influent_temperature_stat", "temperature_stat") else ""
+    return out
+
+
+def _classify(row: pd.Series) -> dict:
     name, units = str(row.get("name") or ""), str(row.get("units") or "")
     text = _text(row, "name", "location")
     is_summary = bool(SUMMARY.search(row.get("name") or ""))
+
+    # Electricity cost / rate ($ or $/kWh). Checked first: "$/kWh" would otherwise look like an intensity.
+    is_cost = bool(COST_UNITS.search(units)) or (bool(COST.search(name)) and not U.energy_factor(units))
+    electric = ENERGY_NAME.search(name) or ELECTRIC_HINT.search(text) or U.energy_factor(units) is not None
+    if is_cost and electric and not CONDUCTIVITY.search(name + " " + units) and not re.search(r"(?i)chem|polymer|chlor|sludge|haul", name):
+        if PER_KWH.search(units) or PER_KWH.search(name):
+            return {"category": "energy", "role": "rate", "scope": "", "rule": "$ per kWh"}
+        return {"category": "energy", "role": "cost", "scope": "", "rule": "electricity cost ($)"}
 
     # Energy
     energy_named = ENERGY_NAME.search(name) or U.energy_factor(units) is not None or U.is_intensity_unit(units)
@@ -105,6 +158,9 @@ def classify_variable(row: pd.Series) -> dict:
             return {"category": "energy", "role": "reactive", "scope": "", "rule": "kVAR / power factor"}
         if BILLING.search(name):
             return {"category": "energy", "role": "billing", "scope": "", "rule": "bill / cost / demand / solar"}
+        if tou_period(name) in ("on_peak", "off_peak", "mid_peak", "super_off_peak"):
+            # Energy in one time-of-use window is only part of the day: never a plant-total daily kWh.
+            return {"category": "energy", "role": "tou_kwh", "scope": "", "rule": "kWh in one time-of-use period"}
         if re.fullmatch(r"(?i)kw", units.strip()):
             return {"category": "energy", "role": "demand_kw", "scope": "", "rule": "units kW (power, not energy)"}
         if U.energy_factor(units) is None and not re.search(r"(?i)kwh|mwh", name):
@@ -146,8 +202,12 @@ def classify_variable(row: pd.Series) -> dict:
     # Context
     if RAIN.search(name) and not is_summary and U.rain_factor(units) is not None:
         return {"category": "context", "role": "rainfall", "scope": "", "rule": "rain/precip with in/mm units"}
-    if TEMPERATURE.search(name) and not NOT_PROCESS_TEMP.search(name) and U.temp_to_c(1.0, units) is not None and not is_summary:
+    if TEMPERATURE.search(name) and not NOT_PROCESS_TEMP.search(name) and U.temp_to_c(1.0, units) is not None:
         role = "influent_temperature" if INFLUENT.search(text) else "temperature"
+        if is_summary:
+            if not stat_kind(name):
+                return {"category": "", "role": "", "scope": "", "rule": ""}
+            return {"category": "context", "role": f"{role}_stat", "scope": "", "rule": "daily max/min temperature"}
         return {"category": "context", "role": role, "scope": "", "rule": "temp with °F/°C units"}
     if LOADING.search(name) and INFLUENT.search(text) and not is_summary:
         return {"category": "context", "role": "influent_quality", "scope": "", "rule": "influent BOD/COD/TSS/NH3"}
@@ -156,7 +216,7 @@ def classify_variable(row: pd.Series) -> dict:
 
 def classify_all(variables: pd.DataFrame) -> pd.DataFrame:
     if variables.empty:
-        return variables.assign(category="", role="", scope="", rule="")
+        return variables.assign(category="", role="", scope="", rule="", tou_period="", stat_kind="")
     cls = variables.apply(classify_variable, axis=1, result_type="expand")
     return pd.concat([variables.reset_index(drop=True), cls.reset_index(drop=True)], axis=1)
 

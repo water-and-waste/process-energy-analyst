@@ -89,6 +89,63 @@ outside -5 to 45 °C are dropped.
   usable. The site stays "provisional" until the boundary is confirmed. The region table shows min/median/max by
   region and process type. It is not a ranking.
 
+## 6. Tariff, time-of-use and daily statistics (inventory)
+
+Electricity cost and tariff variables are delineated per site in the inventory (`Tariff & TOU` sheet,
+`tariff_tou_variables.csv`, and site columns `tou_periods_*`, `n_cost_vars_current`, `n_rate_vars_current`, `rate_*`).
+
+| Field | Values |
+|---|---|
+| role | `cost` ($ amounts: bills, invoices, budgets), `rate` ($/kWh), `billing` (billed kWh/kW), `demand_kw`, `tou_kwh` (kWh in one TOU window) |
+| tou_period | `on_peak`, `off_peak`, `mid_peak` (also shoulder / partial-peak), `super_off_peak`, `peak_demand` (highest demand, window not stated) |
+| current | last value within 400 days of the as-of date (bills are monthly) |
+
+A `tou_kwh` variable covers only part of the day, so it is never used as daily plant kWh.
+
+Flow and temperature summaries get a `stat_kind` (`max`, `min`, `peak`, `peak_2hr`). The metrics run uses the
+daily peak (or max) and minimum flow from the same facility and stream as the site's flow meter, and daily
+max/min influent temperature, as driver context. Values are dropped when a peak is below 0.8x or above 10x the
+day's average flow, or a minimum is above 1.2x it.
+
+As of 2026-12-01 no cost or $/kWh variable in WIMS is current (the latest stopped in July 2024), and the only
+time-of-use split is Gilbert's APS bill (on/off-peak kWh and demand, ending June 2019). Danville logs daily peak
+demand (kW). Current tariff comparisons therefore need an outside source (utility tariffs or bills).
+
+## 7. Driver analysis (phase 3)
+
+`python -m energy_analyst drivers` reads the metrics output (no WIMS access) and writes
+`<output>/drivers/<date>/` (`Energy_Drivers_<date>.xlsx`, `driver_models.csv`, `driver_importance.csv`,
+`expected_vs_actual_monthly.csv`, `expected_vs_actual_weekly.csv`).
+
+- **Weekly.** Daily kWh is dominated by meter-reading noise (75–95% of day-to-day variance), so each Mon–Sun
+  week with at least 5 ok days is one row: average kWh/day against that week's conditions.
+- **Drivers:** average flow; peaking factor (daily peak / average flow); minimum-flow ratio; rainfall (weekly
+  total, days ≥ 0.25 in); influent temperature and its daily swing; influent BOD/COD and NH3 load (lab mg/L,
+  7-day average, × flow × 8.34); time of year. A driver is used where at least 60% of weeks have it.
+- **Baseline:** the 3 years before the last 12 months. Plants change energy level between years for reasons not
+  in the data, and models trained on six years did worse on the test year.
+- **Model choice:** ridge (all drivers), gradient-boosted trees (all drivers), or ridge without the time-of-year
+  term, whichever has the lowest error in expanding-window cross-validation (each fold trains on at least 52
+  earlier weeks and predicts the next 13).
+- **Benchmark:** a time-of-year-only model. If the chosen model's CV error is not at least 5% lower, the measured
+  drivers add nothing beyond seasonality and the site is rated weak.
+- **Test year** (last 12 months, never seen): `tracking_r_test` is the correlation between weekly actual and
+  expected, i.e. whether the model follows the ups and downs. Level changes appear as the **gap** (actual −
+  expected), flagged when the last 3 months exceed twice the typical monthly CV miss (minimum 5%).
+- **Reliability:** good = beats time of year, CV R² ≥ 0.5 and tracking r ≥ 0.6. Fair = beats time of year and
+  tracking r ≥ 0.3. Otherwise weak, and the importances should not be read.
+- **Explanations:** SHAP values (trees) or coefficient × deviation (ridge), summed per driver. `share_pct` is how
+  much each driver moved expected kWh/day week to week, not a share of total energy. `marginal_kwh_per_mg` is
+  the slope of the flow contribution. Well below the average kWh/MG means mostly fixed load.
+
+Everything here is association in the plant's own history, not cause. Drivers that move together (temperature
+and season; flow, rain and load) share credit arbitrarily.
+
+First run (2026-12-01): 19 sites modelled, 1 good (Edward WTP, 90% flow), 3 fair (Chisholm, Danville,
+Chattahoochee), 15 weak. At most wastewater plants weekly energy varies about 13% and the measured drivers
+explain little of it. Flow-linked energy is under 20% at most wastewater plants, which is consistent with
+year-on-year kWh/MG changes being driven mainly by flow (the denominator) rather than by energy.
+
 ## Known limits
 
 - Daily kWh read from a morning meter often covers the previous day. Over a year the median is barely affected, but day-level analysis must check the offset.

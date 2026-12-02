@@ -90,11 +90,51 @@ def inventory_database(engine: sa.Engine, db: str, as_of: date, site_cfg: dict, 
     good = ctx["n_365"] >= E.MIN_DAYS
     for role in ("rainfall", "influent_temperature", "temperature", "influent_quality"):
         site[f"n_{role}_vars_current"] = int((good & (ctx["role"] == role)).sum())
+    site.update(tariff_and_stats(rel, as_of))
     site["n_energy_vars"] = len(energy)
     site["n_flow_vars"] = len(flow)
     site["seconds"] = round(time.time() - t0, 1)
     rel.insert(0, "database", db)
     return {"site": site, "variables": rel}
+
+
+TARIFF_ROLES = ("billing", "cost", "rate", "demand_kw", "tou_kwh")
+CURRENT_DAYS = 400  # bills are monthly, so "current" allows for a late or quarterly entry
+
+
+def is_current(rel: pd.DataFrame, as_of: date) -> pd.Series:
+    last = pd.to_datetime(rel["last_date"], errors="coerce") if "last_date" in rel else pd.Series(pd.NaT, index=rel.index)
+    return (last >= pd.Timestamp(as_of) - pd.Timedelta(days=CURRENT_DAYS)).astype(bool)
+
+
+def tariff_mask(rel: pd.DataFrame) -> pd.Series:
+    return ((rel["category"] == "energy")
+            & (rel["role"].isin(TARIFF_ROLES) | rel["tou_period"].fillna("").ne(""))).astype(bool)
+
+
+def tariff_and_stats(rel: pd.DataFrame, as_of: date) -> dict:
+    """Per-site delineation of time-of-use, cost and rate variables, and of daily flow/temperature statistics."""
+    cur = is_current(rel, as_of)
+    t = rel[tariff_mask(rel)]
+    tc = t[cur[t.index]]
+    periods = lambda df: ", ".join(sorted(p for p in df["tou_period"].dropna().unique() if p))  # noqa: E731
+    out = {
+        "tou_periods_any": periods(t), "tou_periods_current": periods(tc),
+        "n_tou_vars": int(t["tou_period"].fillna("").ne("").sum()),
+        "n_tou_vars_current": int(tc["tou_period"].fillna("").ne("").sum()),
+        "n_cost_vars_current": int((tc["role"] == "cost").sum()),
+        "n_rate_vars_current": int((tc["role"] == "rate").sum()),
+    }
+    rate = tc[tc["role"] == "rate"].sort_values("n_365", ascending=False)
+    if len(rate):
+        r = rate.iloc[0]
+        out.update({"rate_varid": int(r["VARID"]), "rate_name": r["name"], "rate_units": r["units"],
+                    "rate_mean_365": r.get("mean_365")})
+    stats = rel[(rel["stat_kind"].fillna("") != "") & cur & (rel["n_365"] >= 200)]
+    fs, ts = stats[stats["category"] == "flow"], stats[stats["category"] == "context"]
+    out["flow_stats_current"] = ", ".join(sorted(fs["stat_kind"].unique()))
+    out["temp_stats_current"] = ", ".join(sorted(ts["stat_kind"].unique()))
+    return out
 
 
 def run_inventory(settings: Settings, databases: list[str] | None = None, as_of: date | None = None,
@@ -158,11 +198,13 @@ SITE_COLUMNS = [
     "wims_kwh_per_mg_varid", "wims_kwh_per_mg_name", "wims_kwh_per_mg_median_365", "vs_wims_kwh_per_mg_pct",
     "n_energy_vars", "n_usable_energy_vars", "n_flow_vars", "n_usable_flow_vars",
     "n_rainfall_vars_current", "n_influent_temperature_vars_current", "n_temperature_vars_current",
-    "n_influent_quality_vars_current", "state_source", "site_flags", "latitude", "longitude", "n_variables", "seconds",
+    "n_influent_quality_vars_current", "tou_periods_current", "tou_periods_any", "n_tou_vars_current", "n_tou_vars",
+    "n_cost_vars_current", "n_rate_vars_current", "rate_varid", "rate_name", "rate_units", "rate_mean_365",
+    "flow_stats_current", "temp_stats_current", "state_source", "site_flags", "latitude", "longitude", "n_variables", "seconds",
 ]
 VAR_COLUMNS = [
     "database", "VARID", "location", "name", "units", "statistic", "vartype", "is_active", "category", "role",
-    "scope", "rule", "n_365", "n_total", "first_date", "last_date", "distinct_365", "min_365", "max_365",
+    "scope", "tou_period", "stat_kind", "rule", "n_365", "n_total", "first_date", "last_date", "distinct_365", "min_365", "max_365",
     "mean_365", "median_365", "looks_cumulative", "stuck", "negative_share", "kwh_factor", "mg_factor",
 ]
 
@@ -219,8 +261,13 @@ def write_outputs(out_dir: Path, sites: pd.DataFrame, variables: pd.DataFrame, a
     energy = variables[variables["category"] == "energy"]
     flow = variables[(variables["category"] == "flow") & ~variables["role"].isin(["internal"])]
     context = variables[variables["category"] == "context"]
+    tariff = variables[tariff_mask(variables)].copy() if len(variables) else variables
+    if len(tariff):
+        tariff.insert(tariff.columns.get_loc("rule"), "current", is_current(tariff, as_of))
+        tariff = tariff.sort_values(["database", "current", "role", "tou_period"], ascending=[True, False, True, True])
 
     sites.to_csv(out_dir / "sites.csv", index=False)
+    tariff.to_csv(out_dir / "tariff_tou_variables.csv", index=False)
     summary.to_csv(out_dir / "region_summary.csv", index=False)
     energy.to_csv(out_dir / "energy_variables.csv", index=False)
     flow.to_csv(out_dir / "flow_variables.csv", index=False)
@@ -236,6 +283,7 @@ def write_outputs(out_dir: Path, sites: pd.DataFrame, variables: pd.DataFrame, a
             ("Region Summary", summary, {"states": 60}),
             ("Sites", sites, {"kwh_mg_reason": 60, "energy_name": 32, "flow_name": 32, "site_flags": 50}),
             ("Energy Variables", energy, {"location": 40, "name": 34, "rule": 30}),
+            ("Tariff & TOU", tariff, {"location": 40, "name": 34, "rule": 30}),
             ("Flow Variables", flow, {"location": 40, "name": 34, "rule": 30}),
             ("Context Variables", context, {"location": 40, "name": 34, "rule": 30}),
         ):

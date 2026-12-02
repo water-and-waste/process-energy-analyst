@@ -20,6 +20,7 @@ import pandas as pd
 import sqlalchemy as sa
 
 from . import __version__, wims
+from . import classify as C
 from . import metrics as M
 from . import sites as S
 from . import units as U
@@ -48,6 +49,81 @@ def choose_context(context: pd.DataFrame, db: str) -> tuple[dict | None, dict | 
         temp = temp.sort_values(["_role", "_inf", "n_365"], ascending=[True, True, False])
     to_dict = lambda df: df.iloc[0].to_dict() if len(df) else None  # noqa: E731
     return to_dict(rain), to_dict(temp)
+
+
+QUALITY_GROUPS = {  # influent concentration used as a load driver; COD stands in for BOD where BOD is missing
+    "bod": re.compile(r"(?i)\bc?bod\s?5?\b"),
+    "cod": re.compile(r"(?i)\bcod\b"),
+    "nh3": re.compile(r"(?i)nh3|ammonia"),
+}
+QUALITY_SKIP = re.compile(r"(?i)mov|avg|weekly|month|\bpc\b|post|process|check|eff|load|calc|max|min|soluble|filt")
+MG_PER_L = re.compile(r"(?i)^\s*mg\s*/\s*l\s*$")
+MIN_QUALITY_SAMPLES = 50  # in the last 365 days (about weekly)
+
+
+def facility(location) -> str:
+    """Facility part of a WIMS location path ('Johnson Creek WWTP\\Effluent' -> 'johnson creek wwtp')."""
+    loc = str(location) if pd.notna(location) else ""
+    return loc.split("\\")[0].strip().lower() if "\\" in loc else ""
+
+
+def choose_quality(context: pd.DataFrame, db: str, flow_location=None) -> dict[str, dict | None]:
+    """Influent BOD (or COD) and NH3 concentration variables (mg/L), most samples first, 'influent' names preferred.
+
+    Moving averages, primary-clarifier/post-aeration/process samples and pre-calculated loads are skipped; the
+    load is recalculated from the concentration and the site's own flow so units are consistent. Where the
+    database holds several facilities, only samples from the flow meter's facility are used (none rather than
+    another plant's).
+    """
+    c = context[(context["database"] == db) & (context["role"] == "influent_quality")
+                & (context["n_365"] >= MIN_QUALITY_SAMPLES)]
+    c = c[~c["location"].fillna("").str.contains(r"(?i)other facilit|satellite|lift station")]
+    fac = facility(flow_location)
+    if fac and context.loc[context["database"] == db, "location"].map(facility).nunique() > 1:
+        c = c[c["location"].map(facility) == fac]
+    c = c[c["units"].fillna("").str.match(MG_PER_L) & ~c["name"].fillna("").str.contains(QUALITY_SKIP)].copy()
+    c["_not_inf"] = (~c["name"].fillna("").str.contains(r"(?i)inf")).astype(int)
+    c = c.sort_values(["_not_inf", "n_365"], ascending=[True, False])
+    pick = {}
+    for key, rx in QUALITY_GROUPS.items():
+        hit = c[c["name"].fillna("").str.contains(rx)]
+        pick[key] = hit.iloc[0].to_dict() if len(hit) else None
+    return {"oxygen_demand": pick["bod"] or pick["cod"], "nh3": pick["nh3"]}
+
+
+MIN_STAT_DAYS = 200  # daily statistics need near-daily coverage to be a driver
+STREAMS = {"influent": C.INFLUENT, "effluent": C.EFFLUENT, "finished_water": C.FINISHED_WATER, "raw_water": C.RAW_WATER}
+
+
+def stream_of(row) -> str:
+    text = f"{row.get('name', '')} {row.get('location', '')}"
+    return next((s for s, rx in STREAMS.items() if rx.search(text)), "")
+
+
+def choose_stats(flow_vars: pd.DataFrame, context: pd.DataFrame, db: str, flow_row: dict,
+                 temp_row: dict | None) -> dict[str, dict | None]:
+    """Daily peak and minimum flow (same facility and stream as the chosen flow) and daily max/min temperature."""
+    fac = facility(flow_row.get("location"))
+    same_fac = lambda df: df[df["location"].map(facility) == fac] if fac else df  # noqa: E731
+    f = flow_vars[(flow_vars["database"] == db) & (flow_vars["role"] == "summary")
+                  & (flow_vars["n_365"] >= MIN_STAT_DAYS) & flow_vars["mg_factor"].notna()]
+    f = same_fac(f)
+    f = f[f.apply(stream_of, axis=1) == flow_row.get("role")]
+    pick: dict[str, dict | None] = {}
+    for key, kinds in (("flow_peak", ["max", "peak", "peak_2hr"]), ("flow_min", ["min"])):
+        c = f[f["stat_kind"].isin(kinds)].copy()
+        c["_rank"] = c["stat_kind"].map({k: i for i, k in enumerate(kinds)})
+        c = c.sort_values(["_rank", "n_365"], ascending=[True, False])
+        pick[key] = c.iloc[0].to_dict() if len(c) else None
+    t = context[(context["database"] == db) & context["role"].isin(["influent_temperature_stat", "temperature_stat"])
+                & (context["n_365"] >= MIN_STAT_DAYS)
+                & context["units"].fillna("").map(lambda u: U.temp_to_c(1.0, u) is not None)]
+    t = same_fac(t).copy()
+    t["_role"] = (t["role"] != "influent_temperature_stat").astype(int)
+    for key, kind in (("temp_max", "max"), ("temp_min", "min")):
+        c = t[t["stat_kind"] == kind].sort_values(["_role", "n_365"], ascending=[True, False])
+        pick[key] = c.iloc[0].to_dict() if len(c) else None
+    return pick
 
 
 def site_plans(inv_dir: Path, overrides: dict) -> list[dict]:
@@ -83,7 +159,9 @@ def site_plans(inv_dir: Path, overrides: dict) -> list[dict]:
             "energy_names": "; ".join(str(var.loc[(db, v), "name"]) for v in e_ids),
             "flow_varid": f_id, "flow_factor": f_fac, "flow_name": str(var.loc[(db, f_id), "name"]),
             "flow_role": str(var.loc[(db, f_id), "role"]),
-            "rain": rain, "temp": temp,
+            "rain": rain, "temp": temp, "quality": choose_quality(cv, db, var.loc[(db, f_id), "location"]),
+            "stats": choose_stats(fv, cv, db, {"location": var.loc[(db, f_id), "location"],
+                                               "role": var.loc[(db, f_id), "role"]}, temp),
             "wims_kwh_per_mg_median_365": s.get("wims_kwh_per_mg_median_365"),
         })
     return plans
@@ -96,6 +174,10 @@ def run_site(engine: sa.Engine, plan: dict, as_of: date, start: date) -> dict:
         ids.append(int(plan["rain"]["VARID"]))
     if plan["temp"]:
         ids.append(int(plan["temp"]["VARID"]))
+    quality = {k: v for k, v in plan.get("quality", {}).items() if v}
+    ids += [int(v["VARID"]) for v in quality.values()]
+    stats = {k: v for k, v in plan.get("stats", {}).items() if v}
+    ids += [int(v["VARID"]) for v in stats.values()]
     vals = wims.daily_values(engine, db, ids, start, as_of)
     series = {int(k): g.groupby("date")["value"].mean() for k, g in vals.groupby("VARID")}
     empty = pd.Series(dtype=float)
@@ -114,6 +196,22 @@ def run_site(engine: sa.Engine, plan: dict, as_of: date, start: date) -> dict:
         temp = temp.where((temp > -5) & (temp < 45))  # implausible influent temperatures dropped
 
     daily = M.flag_wet_weather(M.build_daily(kwh, mg, rain, temp))
+    for key in ("oxygen_demand", "nh3"):  # sampled concentrations, NaN on days without a sample
+        v = quality.get(key)
+        s = series.get(int(v["VARID"]), empty) if v else empty
+        daily[f"inf_{key}_mgl"] = s.where(s > 0).reindex(daily.index)
+    avg = daily["mg"]
+    for key, col in (("flow_peak", "mgd_peak"), ("flow_min", "mgd_min")):
+        v = stats.get(key)
+        s = (series.get(int(v["VARID"]), empty) * float(v["mg_factor"])).reindex(daily.index) if v else \
+            pd.Series(np.nan, index=daily.index)
+        # A daily peak below the day's average (or a minimum above it) means a unit or entry error.
+        bad = (s < 0.8 * avg) | (s > 10 * avg) if key == "flow_peak" else (s > 1.2 * avg) | (s < 0)
+        daily[col] = s.where(~bad.fillna(False).astype(bool))
+    for key, col in (("temp_max", "temp_max_c"), ("temp_min", "temp_min_c")):
+        v = stats.get(key)
+        t = U.temp_to_c(series.get(int(v["VARID"]), empty), v["units"]) if v else empty
+        daily[col] = t.where((t > -5) & (t < 45)).reindex(daily.index) if v else np.nan
     month = M.seasonal_baseline(M.monthly(daily))
     anom = M.anomalies(daily)
     summary = M.site_summary(daily, month, anom, pd.Timestamp(as_of))
@@ -160,6 +258,12 @@ def run_metrics(settings: Settings, as_of: date | None = None, workers: int = 4,
             base["flow_varid"] = p["flow_varid"]
             base["rain_varid"] = int(p["rain"]["VARID"]) if p["rain"] else None
             base["temp_varid"] = int(p["temp"]["VARID"]) if p["temp"] else None
+            for key, v in p["quality"].items():
+                base[f"inf_{key}_varid"] = int(v["VARID"]) if v else None
+                base[f"inf_{key}_name"] = v["name"] if v else None
+            for key, v in p["stats"].items():
+                base[f"{key}_varid"] = int(v["VARID"]) if v else None
+                base[f"{key}_name"] = v["name"] if v else None
             try:
                 res = fut.result()
                 ready, why = comparison_ready(p, res["summary"])
