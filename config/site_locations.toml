@@ -12,3 +12,19 @@
 # zip = "73127"
 
 [sites]
+
+# Filled 2026-12-03 from public sources (permits, utility pages). Engineers: correct if the plant's service address differs.
+[sites.OPSILEDWARDWTP]      # Edwardsville WTP (WIMS paths "Edwardsville WTP\...")
+zip = "62025"
+
+[sites.OPSALCHATTAHOOCHEE]  # Chattahoochee Valley Water Supply District plant, Lanett (WIMS "Lanett Power/Flow")
+zip = "36863"
+
+[sites.OPSCABURBANK]        # Burbank Water Reclamation Plant (LA RWQCB order R4-2023-0358)
+zip = "91502"
+
+[sites.OPSCARIOVISTAB]      # Rio Vista Beach WWTP (CVRWQCB order R5-2019-0016)
+zip = "94571"
+
+[sites.OPSCARIOVISTAN]      # Rio Vista Northwest WWTF (CVRWQCB NPDES CA0083771)
+zip = "94571"
