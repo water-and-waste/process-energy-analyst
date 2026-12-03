@@ -267,7 +267,18 @@ def run_tariffs(settings: Settings, as_of: date | None = None, databases: list[s
             notes_extra.append(f"EIA request failed: {type(exc).__name__}: {exc}")
             print(f"  EIA ERROR {exc}")
 
+    # Locations resolved from WIMS are remembered so a run without WIMS access (e.g. off VPN) still works.
+    loc_cache_path = cache / "site_locations.json"
+    loc_cache = json.loads(loc_cache_path.read_text()) if loc_cache_path.exists() else {}
     engine = wims.connect(settings)
+    try:
+        with engine.connect():
+            pass
+    except Exception as exc:  # noqa: BLE001
+        engine = None
+        notes_extra.append(f"WIMS not reachable ({type(exc).__name__}): site locations taken from config or the "
+                           "location cache of earlier runs.")
+        print("  WIMS not reachable: using config and cached site locations")
     site_rows, tariff_rows = [], []
     limited = False
     for _, s in summary.iterrows():
@@ -285,10 +296,18 @@ def run_tariffs(settings: Settings, as_of: date | None = None, databases: list[s
         kwh_year = float(kwh_day) * 365 if est_peak else None
         if kwh_year and row.get("eia_industrial_cents_12m"):
             row["est_annual_energy_cost_at_state_industrial_avg"] = kwh_year * row["eia_industrial_cents_12m"] / 100
-        try:
-            loc, src = site_location(engine, db, flow_loc, overrides)
-        except Exception as exc:  # noqa: BLE001
-            loc, src = None, f"LOCATION read failed: {exc}"
+        cached = loc_cache.get(db)
+        if engine is None and not (overrides.get(db, {}).get("zip") or overrides.get(db, {}).get("city")):
+            loc, src = (cached["location"], f"cached from {cached['source']} on {cached['date']}") if cached \
+                else (None, "WIMS not reachable and no cached location")
+        else:
+            try:
+                loc, src = site_location(engine, db, flow_loc, overrides)
+                if loc and src.startswith("WIMS"):
+                    loc_cache[db] = {"location": loc, "source": src, "date": date.today().isoformat()}
+            except Exception as exc:  # noqa: BLE001
+                loc, src = ((cached["location"], f"cached (WIMS read failed: {type(exc).__name__})") if cached
+                            else (None, f"LOCATION read failed: {type(exc).__name__}: {str(exc)[:150]}"))
         row["location_query"], row["location_source"] = loc, src
         if loc:
             try:
@@ -333,6 +352,8 @@ def run_tariffs(settings: Settings, as_of: date | None = None, databases: list[s
         print(f"  {db}: {loc or '-'} ({src}); {row.get('n_tariffs_fit', 0)} fitting tariffs, "
               f"{row.get('n_tou_tariffs_fit', 0)} TOU")
 
+    cache.mkdir(parents=True, exist_ok=True)
+    loc_cache_path.write_text(json.dumps(loc_cache, indent=1, sort_keys=True))
     sites = pd.DataFrame(site_rows).sort_values(["region", "state", "database"], ignore_index=True)
     tariffs = pd.DataFrame(tariff_rows)
     out_dir = settings.output_dir / "tariffs" / (met_dir.name + ("-subset" if databases else ""))

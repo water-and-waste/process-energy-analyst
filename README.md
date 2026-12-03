@@ -69,7 +69,7 @@ importances are only meaningful where it says good or fair. `daily` runs invento
 ```
 
 Needs free keys in `.env`: `EIA_API_KEY` ([register](https://www.eia.gov/opendata/register.php)) and
-`OPENEI_API_KEY` ([register](https://developer.nrel.gov/signup/)). Without the OpenEI key, NREL's `DEMO_KEY` is
+`OPENEI_API_KEY` ([register](https://openei.org/services/api/signup/)). Without the OpenEI key, NREL's `DEMO_KEY` is
 used, which allows only about 15 sites an hour. Only state codes and site ZIP codes (or city and state) are sent.
 Output: `<ENERGY_OUTPUT_DIR>\tariffs\<date>\Electricity_Prices_<date>.xlsx` (Sites, Tariffs, EIA State Prices).
 
