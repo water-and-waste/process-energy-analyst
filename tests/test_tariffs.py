@@ -60,6 +60,8 @@ def test_flat_tariff():
     ("Outdoor Lighting", None, None, 900, False),
     ("Small General Service - Non Demand", None, 25, None, False),
     ("PM-TOU Municipal Water Pumping", None, None, 900, True),
+    ("SC-12 - Multiple Dwellings Space Heating Voluntary TOD Service", None, None, 900, False),
+    ("Interruptible Service", None, None, 900, False),
 ])
 def test_fits_site(tariff, lo, hi, kw, fits):
     assert T.fits_site({"tariff": tariff, "min_kw": lo, "max_kw": hi}, kw) is fits

@@ -41,7 +41,8 @@ EIA_CACHE_DAYS, URDB_CACHE_DAYS = 7, 30
 PEAK_TO_AVERAGE = 1.3  # typical plant peak demand / average demand, used only to test tariff kW eligibility
 NOT_PLANT_TARIFF = re.compile(
     r"(?i)residential|lighting|street|worship|church|traffic|outdoor|area light|electric vehicle|\bev\b|"
-    r"standby|back-?up|net meter|solar|\bdg\b|school|farm|agricultur|irrigat|cotton gin|non[\s-]?demand")
+    r"standby|back-?up|net meter|solar|\bdg\b|school|farm|agricultur|irrigat|cotton gin|non[\s-]?demand|"
+    r"dwelling|space heat|water heat|interruptib|curtailab")  # optional programs, not the plant's base tariff
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
